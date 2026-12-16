@@ -1,0 +1,20 @@
+# File konfigurasi lokal
+.env
+
+# File sementara
+*.log
+*.tmp
+
+# Folder cache
+cache/
+
+# File sistem
+.DS_Store
+Thumbs.db
+
+# Folder dependency jika menggunakan Composer
+/vendor/
+
+# Folder konfigurasi IDE
+.idea/
+.vscode/
