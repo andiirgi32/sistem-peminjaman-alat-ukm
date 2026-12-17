@@ -1,5 +1,5 @@
 
-name: PHP Native CI
+name: PHP Native CI/CD
 
 on:
   push:
@@ -28,3 +28,30 @@ jobs:
           find . -type f -name "*.php" \
             -not -path "./vendor/*" \
             -print0 | xargs -0 -r -n1 php -l
+
+  deploy:
+    name: Deploy to InfinityFree
+    needs: php-check
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Deploy via FTP
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          port: ${{ secrets.FTP_PORT }}
+          server-dir: /htdocs/
+          local-dir: ./
+          exclude: |
+            **/.git*
+            **/.git*/**
+            **/.github/**
+            **/vendor/**
+            **/.env
+            **/node_modules/**
