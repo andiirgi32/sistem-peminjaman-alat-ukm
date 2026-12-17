@@ -28,8 +28,13 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
     $row = $stmt->fetch();
 
     if ($row) {
-        echo "DEBUG 1: Username ditemukan";
-        exit;
+        if (password_verify($password, $row['password'])) {
+            echo "DEBUG 2: Password benar";
+            exit;
+        } else {
+            echo "DEBUG 3: Password salah";
+            exit;
+        }
         // === USERNAME DITEMUKAN ===
         if (password_verify($password, $row['password'])) {
             // === POLA FACTORY ===
