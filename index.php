@@ -30,6 +30,16 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
     if ($row) {
         if (password_verify($password, $row['password'])) {
             echo "DEBUG 2: Password benar";
+
+            $user = UserFactory::createUser($row['role']);
+
+            echo "<br>DEBUG 3: UserFactory berhasil";
+
+            $user->login($row);
+
+            echo "<br>DEBUG 4: Login berhasil";
+
+            echo "<br>Dashboard: " . $user->getDashboardRoute();
             exit;
         } else {
             echo "DEBUG 3: Password salah";
