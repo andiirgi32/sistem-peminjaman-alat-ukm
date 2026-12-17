@@ -46,18 +46,18 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             exit;
         }
         // === USERNAME DITEMUKAN ===
-        if (password_verify($password, $row['password'])) {
-            // === POLA FACTORY ===
-            // Factory menentukan kelas konkret (Admin/Member) dari role.
-            // Halaman login hanya berinteraksi dengan tipe User.
-            $user = UserFactory::createUser($row['role']);
-            $user->login($row);                                  // isi session (polimorfik)
-            header("Location: " . $user->getDashboardRoute());   // routing polimorfik
-            exit;
-        } else {
-            // Password tidak cocok
-            $error = "Password salah!";
-        }
+        // if (password_verify($password, $row['password'])) {
+        //     // === POLA FACTORY ===
+        //     // Factory menentukan kelas konkret (Admin/Member) dari role.
+        //     // Halaman login hanya berinteraksi dengan tipe User.
+        //     $user = UserFactory::createUser($row['role']);
+        //     $user->login($row);                                  // isi session (polimorfik)
+        //     header("Location: " . $user->getDashboardRoute());   // routing polimorfik
+        //     exit;
+        // } else {
+        //     // Password tidak cocok
+        //     $error = "Password salah!";
+        // }
     } else {
         // === USERNAME TIDAK DITEMUKAN ===
         // Cek apakah password cocok dengan user lain di database (UX: pesan tepat)
