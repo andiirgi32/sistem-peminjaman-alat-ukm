@@ -28,36 +28,19 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
     $row = $stmt->fetch();
 
     if ($row) {
+        // === USERNAME DITEMUKAN ===
         if (password_verify($password, $row['password'])) {
-            echo "DEBUG 2: Password benar";
-
+            // === POLA FACTORY ===
+            // Factory menentukan kelas konkret (Admin/Member) dari role.
+            // Halaman login hanya berinteraksi dengan tipe User.
             $user = UserFactory::createUser($row['role']);
-
-            echo "<br>DEBUG 3: UserFactory berhasil";
-
-            $user->login($row);
-
-            echo "<br>DEBUG 4: Login berhasil";
-
-            echo "<br>Dashboard: " . $user->getDashboardRoute();
+            $user->login($row);                                  // isi session (polimorfik)
+            header("Location: " . $user->getDashboardRoute());   // routing polimorfik
             exit;
         } else {
-            echo "DEBUG 3: Password salah";
-            exit;
+            // Password tidak cocok
+            $error = "Password salah!";
         }
-        // === USERNAME DITEMUKAN ===
-        // if (password_verify($password, $row['password'])) {
-        //     // === POLA FACTORY ===
-        //     // Factory menentukan kelas konkret (Admin/Member) dari role.
-        //     // Halaman login hanya berinteraksi dengan tipe User.
-        //     $user = UserFactory::createUser($row['role']);
-        //     $user->login($row);                                  // isi session (polimorfik)
-        //     header("Location: " . $user->getDashboardRoute());   // routing polimorfik
-        //     exit;
-        // } else {
-        //     // Password tidak cocok
-        //     $error = "Password salah!";
-        // }
     } else {
         // === USERNAME TIDAK DITEMUKAN ===
         // Cek apakah password cocok dengan user lain di database (UX: pesan tepat)
