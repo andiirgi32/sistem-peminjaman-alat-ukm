@@ -36,15 +36,15 @@ final class DatabaseConnection
     /* 3. Constructor PRIVATE -- larangan `new DatabaseConnection()` dari luar */
     private function __construct()
     {
-        $host = 'localhost';
-        $db   = 'ukm_rental';
-        $user = 'root';
-        $pass = '';
+        // $host = 'localhost';
+        // $db   = 'ukm_rental';
+        // $user = 'root';
+        // $pass = '';
 
-        // $host = 'sql200.infinityfree.com';
-        // $db   = 'if0_43340737_ukmrental';
-        // $user = 'if0_43340737';
-        // $pass = '280206irgi';
+        $host = 'sql200.infinityfree.com';
+        $db   = 'if0_43340737_ukmrental';
+        $user = 'if0_43340737';
+        $pass = '280206irgi';
 
         try {
             $this->pdo = new PDO(
