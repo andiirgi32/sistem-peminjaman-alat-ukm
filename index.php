@@ -30,28 +30,56 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
     $username = $_POST['username'] ?? '';
     $password = $_POST['password'] ?? '';
 
-    // === BUGFIX (Penting): validasi panjang password di SUDUT SERVER ===
-    // (dulu hanya atribut HTML minlength; request curang tetap lolos)
+    // === BUGFIX: Validasi panjang password di sisi server ===
     if (strlen($password) < 6) {
         $error = "Password minimal 6 karakter.";
     } else {
-        // Satu-satunya jalur verifikasi: cari username, lalu verifikasi password.
+        // 1. Cek apakah username ada di database
         $stmt = $pdo->prepare("SELECT * FROM users WHERE username = ?");
         $stmt->execute([$username]);
         $row = $stmt->fetch();
 
-        if ($row && password_verify($password, $row['password'])) {
-            // === POLA FACTORY ===
-            // Factory menentukan kelas konkret (Admin/Member) dari role.
-            // Halaman login hanya berinteraksi dengan tipe User.
-            $user = UserFactory::createUser($row['role']);
-            $user->login($row);                                  // isi session (polimorfik)
-            header("Location: " . $user->getDashboardRoute());   // routing polimorfik
-            exit;
-        }
+        if ($row) {
+            // === USERNAME DITEMUKAN ===
 
-        // === BUGFIX (Sedang): pesan generik, tidak membocorkan akun ===
-        $error = "Username atau password salah.";
+            if (password_verify($password, $row['password'])) {
+                // === POLA FACTORY ===
+                // Factory menentukan kelas konkret (Admin/Member) dari role.
+                // Halaman login hanya berinteraksi dengan tipe User.
+                $user = UserFactory::createUser($row['role']);
+                $user->login($row);                                // Isi session (polimorfik)
+                header("Location: " . $user->getDashboardRoute()); // Routing polimorfik
+                exit;
+
+            } else {
+                // Username benar, tetapi password salah
+                $error = "Password salah!";
+            }
+
+        } else {
+            // === USERNAME TIDAK DITEMUKAN ===
+
+            // Cek apakah password cocok dengan user lain di database
+            $stmt_all = $pdo->query("SELECT password FROM users");
+            $all_hashes = $stmt_all->fetchAll(PDO::FETCH_COLUMN);
+
+            $password_exists_somewhere = false;
+
+            foreach ($all_hashes as $hash) {
+                if (password_verify($password, $hash)) {
+                    $password_exists_somewhere = true;
+                    break;
+                }
+            }
+
+            if ($password_exists_somewhere) {
+                // Password cocok dengan akun lain, tetapi username salah
+                $error = "Username Salah";
+            } else {
+                // Username dan password tidak cocok dengan akun mana pun
+                $error = "Username dan Password Salah";
+            }
+        }
     }
 }
 ?>
