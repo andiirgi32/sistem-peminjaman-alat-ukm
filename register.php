@@ -301,6 +301,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                                 class="form-input"
                                 placeholder="Minimal 6 karakter"
                                 autocomplete="new-password"
+                                minlength="6"
                                 required
                             >
 
@@ -308,6 +309,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                                 type="button"
                                 class="password-toggle"
                                 data-target="password"
+                                minlength="6"
                                 aria-label="Tampilkan password">
 
                                 <i class="fas fa-eye"></i>

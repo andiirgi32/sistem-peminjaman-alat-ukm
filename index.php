@@ -273,6 +273,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                                 class="form-input password-input"
                                 placeholder="Masukkan password"
                                 autocomplete="current-password"
+                                minlength="6"
                                 required
                             >
 
