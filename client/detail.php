@@ -1,7 +1,20 @@
 <?php
+/**
+ * BLOK PHP ATAS: client/detail.php
+ * Ganti seluruh blok <?php ... ?> di atas <!DOCTYPE html> pada client/detail.php
+ * dengan blok ini. Bagian HTML di bawahnya TIDAK berubah.
+ * ----------------------------------------------------------------------------
+ * BUGFIX di blok ini:
+ *  - (Sedang) Batas peminjaman 1-3 hari kini juga divalidasi di SERVER.
+ *    Dulu hanya dicek JavaScript di browser (bisa dilewati dengan request
+ *    POST manual). Aturan server identik dengan aturan JS: minimal 1 hari,
+ *    maksimal 3 hari, mulai tidak boleh di masa lalu.
+ */
+
 session_start();
 require '../db.php';
 checkAuth();
+requireRole('member');
 
 // Cek apakah ada ID di URL
 if (!isset($_GET['id'])) {
@@ -9,15 +22,13 @@ if (!isset($_GET['id'])) {
     exit;
 }
 
-requireRole('member');
-
- $item_id = $_GET['id'];
- $msg = "";
+$item_id = $_GET['id'];
+$msg = "";
 
 // Ambil Data Barang
 $stmt = $pdo->prepare("SELECT items.*, categories.name as category_name FROM items JOIN categories ON items.category_id = categories.id WHERE items.id = ?");
- $stmt->execute([$item_id]);
- $item = $stmt->fetch();
+$stmt->execute([$item_id]);
+$item = $stmt->fetch();
 
 // Jika barang tidak ditemukan
 if (!$item) {
@@ -26,37 +37,59 @@ if (!$item) {
 
 // --- PROSES BOOKING (SAAT TOMBOL DI TEKAN) ---
 if (isset($_POST['booking'])) {
-    $start = $_POST['start_date'];
-    $end = $_POST['end_date'];
-    $purpose = $_POST['purpose'];
+    $start   = $_POST['start_date'] ?? '';
+    $end     = $_POST['end_date'] ?? '';
+    $purpose = $_POST['purpose'] ?? '';
 
-    // 1. Ambil Stok Total
-    $stmtTotal = $pdo->prepare("SELECT stock FROM items WHERE id = ?");
-    $stmtTotal->execute([$item_id]);
-    $totalStock = $stmtTotal->fetchColumn();
+    // === BUGFIX (Sedang): validasi tanggal di SUDUT SERVER ===
+    $today = date('Y-m-d');
+    $formatOk = preg_match('/^\d{4}-\d{2}-\d{2}$/', $start)
+             && preg_match('/^\d{4}-\d{2}-\d{2}$/', $end);
 
-    // 2. Hitung Berapa Orang yang Sedang Antri/Meminjam (Pending, Approved, Borrowed)
-    // Kita hitung 'Pending' juga karena slot mereka sudah diambil saat mengajukan
-    $stmtCount = $pdo->prepare("SELECT COUNT(*) FROM loans WHERE item_id = ? AND status IN ('pending', 'approved', 'borrowed')");
-    $stmtCount->execute([$item_id]);
-    $borrowedCount = $stmtCount->fetchColumn();
-
-    // 3. Hitung Slot Sisa yang Sebenarnya
-    $availableSlots = $totalStock - $borrowedCount;
-
-    // 4. Cek jika masih ada slot kosong
-    if ($availableSlots <= 0) {
-        $msg = "Gagal! Stok Penuh. Sedang ada $borrowedCount orang mengantri atau meminjam barang ini.";
+    if (!$formatOk) {
+        $msg = "Format tanggal tidak valid!";
+    } elseif ($start < $today) {
+        $msg = "Tanggal mulai tidak boleh di masa lalu!";
     } elseif ($end < $start) {
         $msg = "Tanggal pengembalian tidak boleh lebih awal dari tanggal pinjam!";
     } else {
-        // 5. Simpan Peminjaman
-        $sql = "INSERT INTO loans (user_id, item_id, start_date, end_date, purpose, status) VALUES (?, ?, ?, ?, ?, 'pending')";
-        $stmt = $pdo->prepare($sql);
-        $stmt->execute([$_SESSION['user_id'], $item_id, $start, $end, $purpose]);
-        
-        echo "<script>alert('Pengajuan berhasil dikirim! Menunggu konfirmasi admin.'); window.location.href='dashboard.php';</script>";
-        exit;
+        // Rumus sama dengan validasi JS: selisih hari minimal 1, maksimal 3
+        $diffDays = (int) ceil(abs(strtotime($end) - strtotime($start)) / 86400);
+
+        if ($diffDays < 1) {
+            $msg = "Minimal peminjaman adalah 1 hari.";
+        } elseif ($diffDays > 3) {
+            $msg = "Maksimal peminjaman adalah 3 hari.";
+        }
+    }
+
+    if ($msg === "") {
+        // 1. Ambil Stok Total
+        $stmtTotal = $pdo->prepare("SELECT stock FROM items WHERE id = ?");
+        $stmtTotal->execute([$item_id]);
+        $totalStock = $stmtTotal->fetchColumn();
+
+        // 2. Hitung Berapa Orang yang Sedang Antri/Meminjam (Pending, Approved, Borrowed)
+        // Kita hitung 'Pending' juga karena slot mereka sudah diambil saat mengajukan
+        $stmtCount = $pdo->prepare("SELECT COUNT(*) FROM loans WHERE item_id = ? AND status IN ('pending', 'approved', 'borrowed')");
+        $stmtCount->execute([$item_id]);
+        $borrowedCount = $stmtCount->fetchColumn();
+
+        // 3. Hitung Slot Sisa yang Sebenarnya
+        $availableSlots = $totalStock - $borrowedCount;
+
+        // 4. Cek jika masih ada slot kosong
+        if ($availableSlots <= 0) {
+            $msg = "Gagal! Stok Penuh. Sedang ada $borrowedCount orang mengantri atau meminjam barang ini.";
+        } else {
+            // 5. Simpan Peminjaman
+            $sql = "INSERT INTO loans (user_id, item_id, start_date, end_date, purpose, status) VALUES (?, ?, ?, ?, ?, 'pending')";
+            $stmt = $pdo->prepare($sql);
+            $stmt->execute([$_SESSION['user_id'], $item_id, $start, $end, $purpose]);
+
+            echo "<script>alert('Pengajuan berhasil dikirim! Menunggu konfirmasi admin.'); window.location.href='dashboard.php';</script>";
+            exit;
+        }
     }
 }
 ?>
@@ -181,7 +214,7 @@ if (isset($_POST['booking'])) {
                 <div class="image-container">
 
                     <img
-                        src="../<?= htmlspecialchars($item['image']) ?>"
+                        src="<?= htmlspecialchars(item_image_src($item['image'])) ?>"
                         alt="<?= htmlspecialchars($item['name']) ?>"
                         class="product-image"
                     >

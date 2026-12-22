@@ -1,4 +1,24 @@
 <?php
+/**
+ * BLOK PHP ATAS: admin/inventory.php
+ * Ganti seluruh blok <?php ... ?> di atas <!DOCTYPE html> pada admin/inventory.php
+ * dengan blok ini. Bagian HTML di bawahnya TIDAK berubah.
+ * ----------------------------------------------------------------------------
+ * BUGFIX di blok ini:
+ *  - (Penting) EDIT BARANG TIDAK LAGI MERUSAK STOK. Dulu update_item selalu
+ *    menulis `available = stock`: mengedit deskripsi saja "mengembalikan"
+ *    barang yang sedang dipinjam ke tersedia (stok 3, 1 dipinjam -> tersedia
+ *    3), lalu jadi 4 saat barang itu dikembalikan. Kini invariant dijaga:
+ *    available = stock - (jumlah pinjaman status 'borrowed'), konsisten
+ *    dengan StockManager (Observer) yang mengurangi saat 'borrowed' dan
+ *    menambah saat 'returned'.
+ *  - (Penting) UPLOAD GAGAL -> BARANG TIDAK TERSIMPAN. Dulu handleImageUpload
+ *    mengembalikan placeholder https://via.placeholder.com saat file salah,
+ *    lalu INSERT tetap dijalankan sehingga barang tersimpan tanpa foto.
+ *    Kontrak baru: NULL = tidak ada file (edit mempertahankan foto lama),
+ *    FALSE = file tidak valid -> tambah/update DIBATALKAN.
+ */
+
 session_start();
 require '../db.php';
 checkAuth();
@@ -94,21 +114,32 @@ function compressImage($source, $destination, $quality = 75, $maxWidth = 800) {
 }
 
 // ============================================================
-// HELDA: proses upload gambar (dengan kompresi)
+// HELPER: proses upload gambar (dengan kompresi)
 // ============================================================
-// Mengembalikan path relatif (mis. "uploads/xxx.jpg") atau placeholder default
+// KONTRAK BARU (BUGFIX):
+//   BERHASIL         -> string "uploads/xxx.jpg"
+//   TIDAK ADA FILE   -> NULL   (edit mempertahankan foto lama;
+//                              tambah wajib foto -> dibatalkan pemanggil)
+//   FILE TIDAK VALID -> FALSE  + $msg terisi (pemanggil WAJIB batal menyimpan)
+//
+// Dulu: gagal upload tetap mengembalikan placeholder
+// "https://via.placeholder.com/300?text=No+Image" sehingga barang tersimpan
+// tanpa foto dan halaman detail menampilkan src="../https://..." (rusak).
 function handleImageUpload($fileField, &$msg) {
-    $default = "https://via.placeholder.com/300?text=No+Image";
-
-    if (!isset($_FILES[$fileField]) || $_FILES[$fileField]['error'] !== 0) {
-        return $default;
+    // Tidak ada file yang dikirim sama sekali
+    if (!isset($_FILES[$fileField]) || $_FILES[$fileField]['error'] === UPLOAD_ERR_NO_FILE) {
+        return null;
+    }
+    if ($_FILES[$fileField]['error'] !== UPLOAD_ERR_OK) {
+        $msg = "Gagal menerima file (kode upload " . (int) $_FILES[$fileField]['error'] . ").";
+        return false;
     }
 
     // === CEK UKURAN FILE (maks 5MB) ===
     $maxFileSize = 5 * 1024 * 1024; // 5MB
     if ($_FILES[$fileField]['size'] > $maxFileSize) {
         $msg = "Ukuran file terlalu besar. Maksimal 5MB.";
-        return $default;
+        return false;
     }
 
     $targetDir = "../uploads/";
@@ -122,7 +153,7 @@ function handleImageUpload($fileField, &$msg) {
 
     if (!in_array($ext, $allowed)) {
         $msg = "Hanya file JPG, PNG, JPEG, GIF yang diperbolehkan.";
-        return $default;
+        return false;
     }
 
     // === PERBAIKAN: ekstensi sesuai tipe asli ===
@@ -150,7 +181,7 @@ function handleImageUpload($fileField, &$msg) {
             return "uploads/" . $newFileName;
         }
         $msg = "Gagal mengunggah gambar.";
-        return $default;
+        return false;
     }
 
     // Kompres & resize (max lebar 800px, kualitas 75)
@@ -166,70 +197,87 @@ function handleImageUpload($fileField, &$msg) {
     }
 
     $msg = "Gagal mengunggah gambar.";
-    return $default;
+    return false;
 }
 
-// --- 1. PROSES TAMBAH BARU ---
+// --- 1. PROSES TAMBAH BARANG ---
+// BUGFIX (Penting): upload wajib berhasil. File salah/tidak ada -> barang
+// TIDAK disimpan (dulu tetap tersimpan tanpa foto).
 if (isset($_POST['add_item'])) {
-    $name        = $_POST['name'];
+    $name        = trim($_POST['name']);
     $category_id = $_POST['category_id'];
-    $stock       = $_POST['stock'];
+    $stock       = (int) $_POST['stock'];
     $desc        = $_POST['description'];
 
-    $msg        = '';  // <-- TAMBAHKAN INI untuk menghindari warning
-    $imagePath  = handleImageUpload('image', $msg);
+    $msg        = '';
+    $imagePath  = handleImageUpload('image', $msg); // string | NULL | FALSE
 
-    if (!empty($name) && !empty($stock)) {
-        $available = $stock;
+    if ($name === '' || $stock < 1) {
+        $msg = "Nama dan Stok wajib diisi.";
+    } elseif ($imagePath === null) {
+        $msg = "Foto barang wajib diunggah.";
+    } elseif ($imagePath === false) {
+        // $msg sudah diisi handleImageUpload -> JANGAN INSERT
+    } else {
+        $available = $stock; // barang baru: belum ada yang dipinjam
         $sql = "INSERT INTO items (name, category_id, stock, available, image, description) VALUES (?, ?, ?, ?, ?, ?)";
         $stmt = $pdo->prepare($sql);
         $stmt->execute([$name, $category_id, $stock, $available, $imagePath, $desc]);
 
-        // Pesan lebih informatif: tahu apakah dikompresi atau tidak
-        if ($msg === '') {
-            $msg = "Barang baru berhasil ditambahkan!";
-        }
-    } else {
-        $msg = "Nama dan Stok wajib diisi.";
+        $msg = "Barang baru berhasil ditambahkan!";
     }
 }
 
 // --- 2. PROSES UPDATE BARANG (Edit) ---
 if (isset($_POST['update_item'])) {
-    $id          = $_POST['id'];
-    $name        = $_POST['name'];
+    $id          = (int) $_POST['id'];
+    $name        = trim($_POST['name']);
     $category_id = $_POST['category_id'];
-    $stock       = $_POST['stock'];
+    $stock       = (int) $_POST['stock'];
     $desc        = $_POST['description'];
-    $oldImage    = $_POST['old_image'];
+    $oldImage    = $_POST['old_image'] ?? '';
 
+    // Foto: tanpa file baru -> pertahankan yang lama.
+    // File baru yang TIDAK VALID -> update dibatalkan (BUGFIX: dulu tetap disimpan).
     $newImagePath = $oldImage;
+    $uploadMsg    = '';
 
-    if (isset($_FILES['image']) && $_FILES['image']['error'] === 0) {
-        $uploadMsg = '';
-        $uploaded  = handleImageUpload('image', $uploadMsg);
+    if (isset($_FILES['image']) && $_FILES['image']['error'] !== UPLOAD_ERR_NO_FILE) {
+        $uploaded = handleImageUpload('image', $uploadMsg);
 
-        if ($uploaded !== "https://via.placeholder.com/300?text=No+Image") {
+        if ($uploaded === false) {
+            echo "<script>alert('" . addslashes($uploadMsg) . " Perubahan tidak disimpan.'); window.location.href='inventory.php';</script>";
+            exit;
+        }
+
+        if (is_string($uploaded)) {
             $newImagePath = $uploaded;
 
-            // Hapus gambar lama jika bukan placeholder
+            // Hapus file lama jika file lokal yang benar-benar ada
             if ($oldImage
-                && $oldImage !== "https://via.placeholder.com/300?text=No+Image"
+                && !preg_match('#^https?://#i', $oldImage)
                 && file_exists("../" . $oldImage)) {
                 unlink("../" . $oldImage);
             }
-        } else if (!empty($uploadMsg)) {
-            $msg = $uploadMsg;
         }
     }
 
-    $available = $stock;
+    // === BUGFIX (Penting): jangan reset `available = stock` saat edit ===
+    // Invariant: available = stock - (pinjaman berstatus 'borrowed').
+    // Rumus ini konsisten dengan StockManager (Observer) yang mengurangi stok
+    // saat 'borrowed' dan menambah saat 'returned'. Jika admin mengubah stok,
+    // available ikut disesuaikan otomatis; jika hanya mengedit deskripsi,
+    // available tidak berubah sama sekali.
+    $stmtBorrowed = $pdo->prepare("SELECT COUNT(*) FROM loans WHERE item_id = ? AND status = 'borrowed'");
+    $stmtBorrowed->execute([$id]);
+    $borrowed  = (int) $stmtBorrowed->fetchColumn();
+    $available = max($stock - $borrowed, 0);
 
     $sql = "UPDATE items SET name = ?, category_id = ?, stock = ?, available = ?, image = ?, description = ? WHERE id = ?";
     $stmt = $pdo->prepare($sql);
     $stmt->execute([$name, $category_id, $stock, $available, $newImagePath, $desc, $id]);
 
-    $alertMsg = isset($uploadMsg) && !empty($uploadMsg) ? $uploadMsg : 'Barang berhasil diperbarui!';
+    $alertMsg = 'Barang berhasil diperbarui!';
     echo "<script>alert('" . addslashes($alertMsg) . "'); window.location.href='inventory.php';</script>";
     exit;
 }
@@ -263,9 +311,9 @@ if (isset($_GET['delete'])) {
         $stmt = $pdo->prepare("DELETE FROM items WHERE id = ?");
         $deleteOk = $stmt->execute([$id]);
 
-        // Hapus foto hanya jika DB berhasil
+        // Hapus foto hanya jika DB berhasil (dan foto memang file lokal)
         if ($deleteOk && $itemDel
-            && $itemDel['image'] != "https://via.placeholder.com/300?text=No+Image"
+            && !preg_match('#^https?://#i', (string) $itemDel['image'])
             && file_exists("../" . $itemDel['image'])) {
             unlink("../" . $itemDel['image']);
         }
@@ -405,7 +453,7 @@ $uploadsSizeMB = number_format($uploadsSize / 1024 / 1024, 2);
                         <input type="file" name="image" accept="image/jpeg,image/png,image/gif" class="form-file-custom">
                         <?php if ($editData): ?>
                             <div class="current-image">
-                                <img src="../<?= htmlspecialchars($editData['image']) ?>" alt="Gambar <?= htmlspecialchars($editData['name']) ?>">
+                                <img src="<?= htmlspecialchars(item_image_src($editData['image'])) ?>" alt="Gambar <?= htmlspecialchars($editData['name']) ?>">
                                 <small>Gambar saat ini</small>
                             </div>
                         <?php endif; ?>
@@ -455,7 +503,7 @@ $uploadsSizeMB = number_format($uploadsSize / 1024 / 1024, 2);
                             <?php if (count($items) > 0): ?>
                                 <?php foreach ($items as $item): ?>
                                     <tr>
-                                        <td><img src="../<?= htmlspecialchars($item['image']) ?>" class="item-image" alt="<?= htmlspecialchars($item['name']) ?>" onerror="this.src='https://via.placeholder.com/55'"></td>
+                                        <td><img src="<?= htmlspecialchars(item_image_src($item['image'])) ?>" class="item-image" alt="<?= htmlspecialchars($item['name']) ?>"></td>
                                         <td>
                                             <span class="item-name"><?= htmlspecialchars($item['name']) ?></span>
                                             <span class="item-description"><?= htmlspecialchars(strlen($item['description']) > 40 ? substr($item['description'], 0, 40) . '...' : $item['description']) ?></span>

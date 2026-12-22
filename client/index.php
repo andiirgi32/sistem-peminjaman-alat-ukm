@@ -188,7 +188,7 @@ $categories = $catStmt->fetchAll(); // Sekarang ini array of objects/arrays, buk
                         <div class="product-img-wrapper">
 
                             <img
-                                src="../<?= htmlspecialchars($item['image']) ?>"
+                                src="<?= htmlspecialchars(item_image_src($item['image'])) ?>"
                                 alt="<?= htmlspecialchars($item['name']) ?>"
                                 class="product-img"
                                 onerror="this.src='https://via.placeholder.com/500x400?text=No+Image';">

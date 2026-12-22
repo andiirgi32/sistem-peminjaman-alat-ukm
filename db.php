@@ -82,3 +82,42 @@ function buildLoanSubject(): LoanSubject
     $subject->attach(new UINotifier());
     return $subject;
 }
+
+/**
+ * BUGFIX (Sedang): helper URL gambar barang.
+ *
+ * Dulu semua template menulis src="../<?= $item['image'] ?>". Jika kolom image
+ * kosong atau berisi URL penuh (placeholder lama https://via.placeholder.com),
+ * hasilnya src="../https://..." -> gambar RUSAK di halaman detail/katalog.
+ *
+ * Aturan helper ini:
+ *   - kosong ATAU placeholder lama via.placeholder.com -> gambar SVG inline
+ *     (data URI, tanpa dependensi eksternal);
+ *   - URL penuh http(s):// -> dipakai apa adanya, TANPA prefix "../";
+ *   - path lokal (mis. uploads/xxx.jpg) -> diberi prefix lokasi halaman
+ *     (default "../" karena admin/ dan client/ satu level di bawah root).
+ *
+ * @param string|null $image  Isi kolom items.image.
+ * @param string      $prefix Prefix path sesuai kedalaman halaman pemanggil.
+ */
+function item_image_src(?string $image, string $prefix = '../'): string
+{
+    $image = trim((string) $image);
+
+    // Kosong / placeholder eksternal lama -> SVG inline
+    if ($image === '' || stripos($image, 'via.placeholder.com') !== false) {
+        $svg = '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200">'
+             . '<rect width="100%" height="100%" fill="#e9ecef"/>'
+             . '<text x="50%" y="50%" font-family="Arial,sans-serif" font-size="14" fill="#adb5bd" text-anchor="middle" dominant-baseline="middle">Tidak ada foto</text>'
+             . '</svg>';
+        return 'data:image/svg+xml;charset=utf-8,' . rawurlencode($svg);
+    }
+
+    // URL penuh -> pakai apa adanya (jangan diberi prefix "../")
+    if (preg_match('#^https?://#i', $image)) {
+        return $image;
+    }
+
+    // Path lokal relatif root -> beri prefix sesuai lokasi halaman
+    return $prefix . ltrim($image, '/');
+}

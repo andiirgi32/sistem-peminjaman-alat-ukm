@@ -8,6 +8,12 @@
  *  - POLA FACTORY  : guard requireRole('admin').
  *  - POLA OBSERVER : konfirmasi pengembalian diumumkan via LoanSubject ->
  *    StockManager menambah stok (kecuali Hilang/Rusak Berat), UINotifier mencatat.
+ * ----------------------------------------------------------------------------
+ * BUGFIX di blok ini:
+ *  - (Kecil) GUARD STATUS di confirm_return. Dulu handler POST tidak mengecek
+ *    status pinjaman: mengirim ulang form konfirmasi (atau POST palsu) untuk
+ *    pinjaman yang SUDAH returned menambah stok lagi dua kali. Kini hanya
+ *    pinjaman berstatus 'borrowed' yang bisa dikonfirmasi pengembaliannya.
  */
 
 session_start();
@@ -43,10 +49,22 @@ if (isset($_POST['confirm_return'])) {
     $totalFine = $_POST['total_fine'];
     $extraCost = $_POST['extra_cost'] ?? 0;
 
-    // Ambil item_id untuk konteks Observer
-    $stmt = $pdo->prepare("SELECT item_id FROM loans WHERE id=?");
-    $stmt->execute([$loanId]);
-    $itemId = (int) $stmt->fetchColumn();
+    // === BUGFIX: GUARD STATUS — hanya pinjaman 'borrowed' yang bisa dikonfirmasi ===
+    $stmtStatus = $pdo->prepare("SELECT item_id, status FROM loans WHERE id = ?");
+    $stmtStatus->execute([$loanId]);
+    $loanRow = $stmtStatus->fetch();
+
+    if (!$loanRow) {
+        echo "<script>alert('Peminjaman #{$loanId} tidak ditemukan.'); window.location.href='returns.php';</script>";
+        exit;
+    }
+    if ($loanRow['status'] !== 'borrowed') {
+        $cur = $loanRow['status'];
+        echo "<script>alert('GAGAL! Peminjaman #{$loanId} tidak sedang dipinjam (status saat ini: {$cur}). Tidak bisa dikonfirmasi kembali.'); window.location.href='returns.php';</script>";
+        exit;
+    }
+
+    $itemId = (int) $loanRow['item_id'];
 
     // Persist status + field pengembalian, lalu umumkan via Subject.
     // StockManager: available + 1 KECUALI kondisi Hilang / Rusak Berat.

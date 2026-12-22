@@ -281,7 +281,7 @@ $loans = $stmt->fetchAll();
                             <div class="item-info">
 
                                 <img
-                                    src="../<?= htmlspecialchars($loan['image']) ?>"
+                                    src="<?= htmlspecialchars(item_image_src($loan['image'])) ?>"
                                     alt="<?= htmlspecialchars($loan['item_name']) ?>"
                                     class="item-image">
 
@@ -363,7 +363,7 @@ $loans = $stmt->fetchAll();
                                     </div>
 
 
-                                    <?php if ($fineTotal > 0): ?>
+                                    <?php if ($fineTotal + $extraCost > 0): ?>
 
                                         <!-- RINCIAN DENDA -->
 
@@ -405,37 +405,6 @@ $loans = $stmt->fetchAll();
 
                                             <span>
                                                 Rp <?= number_format($lateFineOnly) ?>
-                                            </span>
-
-                                        </div>
-
-
-                                    <?php elseif ($loan['condition_return'] != "Baik"): ?>
-
-                                        <!-- TEPAT WAKTU + BIAYA TAMBAHAN -->
-
-                                        <div class="on-time-extra">
-
-                                            <span>
-                                                <i class="fas fa-check"></i>
-                                                Tepat Waktu, namun ada biaya tambahan
-                                            </span>
-
-                                            <strong>
-                                                + Rp <?= number_format($extraCost) ?>
-                                            </strong>
-
-                                        </div>
-
-
-                                        <div class="total-fine">
-
-                                            <span>
-                                                TOTAL TAGIHAN
-                                            </span>
-
-                                            <span>
-                                                Rp <?= number_format($fineTotal + $extraCost) ?>
                                             </span>
 
                                         </div>

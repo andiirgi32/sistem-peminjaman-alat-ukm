@@ -8,6 +8,14 @@
  *  - POLA FACTORY  : guard requireRole('admin') mengganti blok if role manual.
  *  - POLA OBSERVER : setiap perubahan status peminjaman diumumkan via
  *    LoanSubject -> StockManager & UINotifier bereaksi otomatis.
+ * ----------------------------------------------------------------------------
+ * BUGFIX di blok ini:
+ *  - (Kecil) GUARD STATUS SEBELUM MEMPROSES. Dulu link approve/handover/reject
+ *    bisa dibuka ulang tanpa cek status sebelumnya: link serah terima yang
+ *    dibuka dua kali mengurangi stok DUA KALI, dan link approve bisa
+ *    "memundurkan" pinjaman yang sudah borrowed kembali ke approved.
+ *    Kini: approve & reject hanya boleh untuk status 'pending',
+ *    handover hanya boleh untuk status 'approved'.
  */
 
 session_start();
@@ -23,10 +31,21 @@ $loanSubject = buildLoanSubject();
 if (isset($_GET['action']) && isset($_GET['id']) && $_GET['action'] == 'approve') {
     $id = (int) $_GET['id'];
 
-    // Ambil item_id untuk konteks Observer
-    $stmtLoan = $pdo->prepare("SELECT item_id FROM loans WHERE id = ?");
+    // === BUGFIX: GUARD STATUS — hanya pengajuan 'pending' yang bisa disetujui ===
+    $stmtLoan = $pdo->prepare("SELECT item_id, status FROM loans WHERE id = ?");
     $stmtLoan->execute([$id]);
-    $itemId = (int) $stmtLoan->fetchColumn();
+    $loanRow = $stmtLoan->fetch();
+
+    if (!$loanRow) {
+        echo "<script>alert('Peminjaman #{$id} tidak ditemukan.'); window.location.href='approvals.php';</script>";
+        exit;
+    }
+    if ($loanRow['status'] !== 'pending') {
+        echo "<script>alert('GAGAL! Peminjaman #{$id} sudah diproses (status saat ini: {$loanRow['status']}). Hanya pengajuan berstatus pending yang bisa disetujui.'); window.location.href='approvals.php';</script>";
+        exit;
+    }
+
+    $itemId = (int) $loanRow['item_id'];
 
     // --- CEK STOK: tolak persetujuan bila available 0 ---
     $stmtItem = $pdo->prepare("SELECT available FROM items WHERE id = ?");
@@ -56,24 +75,34 @@ if (isset($_GET['action']) && isset($_GET['id']) && $_GET['action'] == 'approve'
 if (isset($_GET['action']) && isset($_GET['id']) && $_GET['action'] == 'handover') {
     $id = (int) $_GET['id'];
 
-    $stmt = $pdo->prepare("SELECT item_id FROM loans WHERE id=?");
-    $stmt->execute([$id]);
-    $loan = $stmt->fetch();
+    // === BUGFIX: GUARD STATUS — hanya 'approved' yang bisa diserahterimakan.
+    // Membuka ulang link serah terima tidak lagi mengurangi stok dua kali. ===
+    $stmtLoan = $pdo->prepare("SELECT item_id, status FROM loans WHERE id = ?");
+    $stmtLoan->execute([$id]);
+    $loanRow = $stmtLoan->fetch();
 
-    if ($loan) {
-        $itemId = (int) $loan['item_id'];
-        $pdo->beginTransaction();
-        try {
-            $pdo->prepare("UPDATE loans SET status='borrowed' WHERE id=?")->execute([$id]);
-            // Observer StockManager otomatis: available = available - 1
-            $loanSubject->setStatus($id, 'borrowed', ['item_id' => $itemId]);
-            $pdo->commit();
-        } catch (Throwable $e) {
-            $pdo->rollBack();
-            throw $e;
-        }
-        echo "<script>alert('Barang berhasil diberikan ke peminjam.'); window.location.href='approvals.php';</script>";
+    if (!$loanRow) {
+        echo "<script>alert('Peminjaman #{$id} tidak ditemukan.'); window.location.href='approvals.php';</script>";
+        exit;
     }
+    if ($loanRow['status'] !== 'approved') {
+        echo "<script>alert('GAGAL! Peminjaman #{$id} tidak berstatus approved (status saat ini: {$loanRow['status']}). Hanya pinjaman yang sudah disetujui yang bisa diserahterimakan.'); window.location.href='approvals.php';</script>";
+        exit;
+    }
+
+    $itemId = (int) $loanRow['item_id'];
+
+    $pdo->beginTransaction();
+    try {
+        $pdo->prepare("UPDATE loans SET status='borrowed' WHERE id=?")->execute([$id]);
+        // Observer StockManager otomatis: available = available - 1
+        $loanSubject->setStatus($id, 'borrowed', ['item_id' => $itemId]);
+        $pdo->commit();
+    } catch (Throwable $e) {
+        $pdo->rollBack();
+        throw $e;
+    }
+    echo "<script>alert('Barang berhasil diberikan ke peminjam.'); window.location.href='approvals.php';</script>";
     exit;
 }
 
@@ -81,9 +110,21 @@ if (isset($_GET['action']) && isset($_GET['id']) && $_GET['action'] == 'handover
 if (isset($_GET['action']) && isset($_GET['id']) && $_GET['action'] == 'reject') {
     $id = (int) $_GET['id'];
 
-    $stmtLoan = $pdo->prepare("SELECT item_id FROM loans WHERE id = ?");
+    // === BUGFIX: GUARD STATUS — hanya 'pending' yang bisa ditolak ===
+    $stmtLoan = $pdo->prepare("SELECT item_id, status FROM loans WHERE id = ?");
     $stmtLoan->execute([$id]);
-    $itemId = (int) $stmtLoan->fetchColumn();
+    $loanRow = $stmtLoan->fetch();
+
+    if (!$loanRow) {
+        echo "<script>alert('Peminjaman #{$id} tidak ditemukan.'); window.location.href='approvals.php';</script>";
+        exit;
+    }
+    if ($loanRow['status'] !== 'pending') {
+        echo "<script>alert('GAGAL! Peminjaman #{$id} sudah diproses (status saat ini: {$loanRow['status']}). Hanya pengajuan berstatus pending yang bisa ditolak.'); window.location.href='approvals.php';</script>";
+        exit;
+    }
+
+    $itemId = (int) $loanRow['item_id'];
 
     $pdo->beginTransaction();
     try {

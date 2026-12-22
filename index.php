@@ -6,6 +6,14 @@
  * ----------------------------------------------------------------------------
  * Penerapan POLA FACTORY: penciptaan objek User berdasarkan peran dipusatkan
  * di UserFactory. Halaman login tidak pernah menyebut kelas Admin/Member.
+ * ----------------------------------------------------------------------------
+ * BUGFIX di blok ini:
+ *  - (Penting) Password kini dicek panjangnya di server (minimal 6 karakter).
+ *  - (Sedang) Pesan kegagalan kini GENERIK: "Username atau password salah."
+ *    Versi lama membedakan "Password salah!" / "Username Salah" / "Username
+ *    dan Password Salah" -- bahkan memindai hash password SEMUA user untuk
+ *    menebak pesan paling "tepat". Itu membocorkan informasi akun (user
+ *    enumeration). Scan lintas akun dihapus; semua kegagalan pakai satu pesan.
  */
 
 session_start();
@@ -19,17 +27,20 @@ if (isset($_SESSION['user_id'])) {
 }
 
 if ($_SERVER['REQUEST_METHOD'] == 'POST') {
-    $username = $_POST['username'];
-    $password = $_POST['password'];
+    $username = $_POST['username'] ?? '';
+    $password = $_POST['password'] ?? '';
 
-    // 1. Cek apakah username ada di database
-    $stmt = $pdo->prepare("SELECT * FROM users WHERE username = ?");
-    $stmt->execute([$username]);
-    $row = $stmt->fetch();
+    // === BUGFIX (Penting): validasi panjang password di SUDUT SERVER ===
+    // (dulu hanya atribut HTML minlength; request curang tetap lolos)
+    if (strlen($password) < 6) {
+        $error = "Password minimal 6 karakter.";
+    } else {
+        // Satu-satunya jalur verifikasi: cari username, lalu verifikasi password.
+        $stmt = $pdo->prepare("SELECT * FROM users WHERE username = ?");
+        $stmt->execute([$username]);
+        $row = $stmt->fetch();
 
-    if ($row) {
-        // === USERNAME DITEMUKAN ===
-        if (password_verify($password, $row['password'])) {
+        if ($row && password_verify($password, $row['password'])) {
             // === POLA FACTORY ===
             // Factory menentukan kelas konkret (Admin/Member) dari role.
             // Halaman login hanya berinteraksi dengan tipe User.
@@ -37,31 +48,10 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             $user->login($row);                                  // isi session (polimorfik)
             header("Location: " . $user->getDashboardRoute());   // routing polimorfik
             exit;
-        } else {
-            // Password tidak cocok
-            $error = "Password salah!";
-        }
-    } else {
-        // === USERNAME TIDAK DITEMUKAN ===
-        // Cek apakah password cocok dengan user lain di database (UX: pesan tepat)
-        $stmt_all = $pdo->query("SELECT password FROM users");
-        $all_hashes = $stmt_all->fetchAll(PDO::FETCH_COLUMN);
-
-        $password_exists_somewhere = false;
-        foreach ($all_hashes as $hash) {
-            if (password_verify($password, $hash)) {
-                $password_exists_somewhere = true;
-                break;
-            }
         }
 
-        if ($password_exists_somewhere) {
-            // Password valid untuk user lain, tapi username salah
-            $error = "Username Salah";
-        } else {
-            // Username salah dan password juga tidak cocok dengan siapapun
-            $error = "Username dan Password Salah";
-        }
+        // === BUGFIX (Sedang): pesan generik, tidak membocorkan akun ===
+        $error = "Username atau password salah.";
     }
 }
 ?>
@@ -273,9 +263,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                                 class="form-input password-input"
                                 placeholder="Masukkan password"
                                 autocomplete="current-password"
-                                minlength="6"
                                 required
-                            >
+                             minlength="6">
 
                             <button
                                 type="button"

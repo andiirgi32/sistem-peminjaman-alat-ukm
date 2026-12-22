@@ -1,42 +1,57 @@
 <?php
+/**
+ * BLOK PHP ATAS: register.php
+ * Ganti seluruh blok <?php ... ?> di atas <!DOCTYPE html> pada register.php
+ * dengan blok ini. Bagian HTML di bawahnya TIDAK berubah.
+ * ----------------------------------------------------------------------------
+ * BUGFIX di blok ini:
+ *  - (Penting) Password kini divalidasi panjangnya di server: minimal 6
+ *    karakter. Dulu placeholder form sudah menulis "Minimal 6 karakter"
+ *    tetapi server tidak pernah memeriksanya.
+ */
+
 session_start();
 require 'db.php';
 
- $msg = "";
+$msg = "";
 
 if ($_SERVER['REQUEST_METHOD'] == 'POST') {
     $username = trim($_POST['username']);
-    $name = trim($_POST['name']); // Nama Lengkap (untuk tampilan)
-    $nim = trim($_POST['nim']); // NIM Mahasiswa (wajib, NOT NULL di DB)
+    $name = trim($_POST['name']);      // Nama Lengkap (untuk tampilan)
+    $nim = trim($_POST['nim']);        // NIM Mahasiswa (wajib, NOT NULL di DB)
     $password = $_POST['password'];
     $confirm_password = $_POST['confirm_password'];
 
     // 1. Validasi Input Kosong
     if (empty($username) || empty($name) || empty($nim) || empty($password)) {
         $msg = "Semua kolom harus diisi!";
-    } 
+    }
     // 2. Validasi Konfirmasi Password
     elseif ($password !== $confirm_password) {
         $msg = "Password dan Konfirmasi Password tidak cocok!";
-    } 
+    }
+    // 3. === BUGFIX (Penting): panjang password minimal 6 karakter (server-side) ===
+    elseif (strlen($password) < 6) {
+        $msg = "Password minimal 6 karakter!";
+    }
     else {
-        // 3. Cek apakah username sudah ada di database
+        // 4. Cek apakah username sudah ada di database
         $stmt = $pdo->prepare("SELECT id FROM users WHERE username = ?");
         $stmt->execute([$username]);
-        
+
         if ($stmt->rowCount() > 0) {
             $msg = "Username sudah digunakan, silakan pilih yang lain.";
         } else {
-            // 4. Simpan User Baru
+            // 5. Simpan User Baru
             // Enkripsi password agar aman
             $hashed_password = password_hash($password, PASSWORD_DEFAULT);
-            
+
             // Role otomatis diset 'member'
             $role = 'member';
 
             $sql = "INSERT INTO users (username, password, name, role, NIM) VALUES (?, ?, ?, ?, ?)";
             $stmt = $pdo->prepare($sql);
-            
+
             if ($stmt->execute([$username, $hashed_password, $name, $role, $nim])) {
                 // Jika sukses, arahkan ke halaman login
                 echo "<script>
@@ -301,15 +316,13 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                                 class="form-input"
                                 placeholder="Minimal 6 karakter"
                                 autocomplete="new-password"
-                                minlength="6"
                                 required
-                            >
+                             minlength="6">
 
                             <button
                                 type="button"
                                 class="password-toggle"
                                 data-target="password"
-                                minlength="6"
                                 aria-label="Tampilkan password">
 
                                 <i class="fas fa-eye"></i>
@@ -340,7 +353,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                                 placeholder="Ulangi password"
                                 autocomplete="new-password"
                                 required
-                            >
+                             minlength="6">
 
                             <button
                                 type="button"
